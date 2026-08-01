@@ -863,14 +863,28 @@ function speakResponse(text){
   u.onend=()=>console.log('🔊 TTS onend');
   u.onerror=(e)=>{
     console.warn('🔊 TTS onerror',e.error||e);
-    if(state==='speaking')setAlienState('idle');
+    // interrupted/canceled = sustituido por otra voz (normal); el resto son fallos reales
+    if(e.error==='interrupted'||e.error==='canceled')return;
+    ttsFailKeepText(text);
   };
   // Fallback: si TTS no arranca en 2s (sin engine), salir de speaking
   setTimeout(()=>{
-    if(state==='speaking'&&!window.speechSynthesis.speaking)setAlienState('idle');
+    if(state==='speaking'&&!window.speechSynthesis.speaking){
+      console.warn('🔊 TTS no arrancó en 2s — manteniendo texto visible');
+      ttsFailKeepText(text);
+    }
   },2000);
   window.speechSynthesis.speak(u);
   ttsStartTick=tick;  // marcar tick de inicio para el polling del render loop
+}
+
+// Si la voz falla o no arranca: mantener la respuesta escrita visible en el bocadillo
+// (10s de lectura) en lugar de ocultarla al volver a idle (hideBubble en línea 178).
+function ttsFailKeepText(text){
+  if(state!=='speaking')return;   // si ya cambió de estado, no tocar nada
+  bubbleFollowVoice=false;        // el bocadillo deja de seguir a la voz
+  showBubble(text,false,false);   // texto visible con auto-ocultado a los 10s
+  setAlienState('idle');
 }
 
 // ═══════════════════════════════════════════════════════════

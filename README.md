@@ -2,7 +2,7 @@
 
 Un compañero de voz interactivo — un alien pixel art 32×32 que habla, escucha, piensa con chiptune y responde con sarcasmo galáctico. App 100% web: un solo HTML, sin frameworks, sin dependencias.
 
-**Dos modos en una sola pantalla:** toca la mitad izquierda para hablar con un LLM local privado (verde), toca la derecha para buscar en internet con Gemini + Google Search Grounding (rojo).
+**Dos modos en una sola pantalla:** toca la mitad izquierda para hablar con Groq (verde), toca la derecha para buscar en internet con Gemini + Google Search Grounding (rojo).
 
 ---
 
@@ -51,7 +51,7 @@ navegador (index.html — 1190 líneas, 0 dependencias)
 │   └── Sin tildes (estética arcade)
 │
 └── Doble backend LLM (dispatcher por modo)
-    ├── SIMPLE (izq): LLM local vía LM Studio · API OpenAI-compatible
+    ├── SIMPLE (izq): Groq · API OpenAI-compatible
     └── SEARCH (der): Gemini 2.5 Flash + Google Search Grounding
 ```
 
@@ -61,7 +61,7 @@ navegador (index.html — 1190 líneas, 0 dependencias)
 
 | Modo | Color | Backend | Comportamiento |
 |------|-------|---------|---------------|
-| **SIMPLE** | 🟢 Verde | LLM local (LM Studio) | Privado, sin internet, responde con lo que sabe o con humor galáctico |
+| **SIMPLE** | 🟢 Verde | Groq (`llama-3.3-70b-versatile`) | Sin búsqueda en internet, responde con lo que sabe o con humor galáctico |
 | **SEARCH** | 🔴 Rojo | Gemini 2.5 Flash + Google Search | Busca en internet, devuelve datos reales con fuentes |
 
 **Selección:** toca la mitad izquierda para SIMPLE, la derecha para SEARCH. Feedback visual inmediato con glow lateral y cambio de paleta de color en todo el alien + UI.
@@ -85,9 +85,9 @@ tap en pantalla
           │    ├─ buildAlienPrompt() con fecha/hora exacta
           │    ├─ needsSearch? → tools: [{googleSearch:{}}]
           │    └─ Gemini 2.5 Flash → respuesta + groundingMetadata
-          └─ !searchMode? → callLocalLLM(text)
+          └─ !searchMode? → callGroq(text)
                ├─ buildSimplePrompt() sin búsqueda
-               └─ POST a LM Studio (OpenAI-compatible)
+               └─ POST a api.groq.com (OpenAI-compatible)
       → showBubble(respuesta, followVoice=true)
       → speakResponse(respuesta) — TTS
       → polling en render loop: cuando TTS termina → idle
@@ -147,14 +147,9 @@ Android reenvía resultados acumulativos (cada evento contiene el texto completo
 
 Se pide al cargar si no existe en `localStorage`. Se guarda como `alien_gemini_key`.
 
-### LLM Local
+### API Key de Groq
 
-Configurable por `localStorage`:
-
-| Clave | Default | Descripción |
-|-------|---------|-------------|
-| `alien_llm_endpoint` | `http://192.168.1.136:1234/v1/chat/completions` | Endpoint OpenAI-compatible |
-| `alien_llm_model` | `google/gemma-4-12b-qat` | Nombre del modelo en LM Studio |
+Se pide al cargar si no existe en `localStorage`. Se guarda como `alien_groq_key`.
 
 ---
 
@@ -168,7 +163,7 @@ Abrir `http://localhost:8080`. Tocar la pantalla para hablar con ALIEN.
 
 ### Requisitos
 
-- **SIMPLE:** [LM Studio](https://lmstudio.ai/) corriendo con un modelo cargado y API expuesta en `http://192.168.1.136:1234`
+- **SIMPLE:** API key de Groq (https://console.groq.com/keys, gratuita)
 - **SEARCH:** API key de [Google AI Studio](https://aistudio.google.com/) con Gemini 2.5 Flash habilitado
 - Navegador con Web Speech API (Chrome/Edge recomendado)
 
@@ -203,7 +198,7 @@ alien-companion/
 | Render | HTML5 Canvas 2D, CSS custom properties |
 | Audio | Web Audio API (OscillatorNode + GainNode + LFO) |
 | Voz | Web Speech API (recognition + synthesis) |
-| LLM Local | LM Studio (API OpenAI-compatible) |
+| LLM SIMPLE | Groq (`llama-3.3-70b-versatile`, API OpenAI-compatible) |
 | LLM Cloud | Gemini 2.5 Flash (Google AI Studio) con Google Search Grounding |
 | Servidor | Node.js `http` stdlib, sin dependencias |
 | Fuente | Pixel art 5×7 custom (dibujada a mano en arrays) |

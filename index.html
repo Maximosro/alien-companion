@@ -670,7 +670,7 @@ function render(){
 setInterval(render,1000/15);
 
 // ═══════════════════════════════════════════════════════════
-// MÓDULO 1 — Constantes y configuración (Gemini)
+// MÓDULO 1 — Constantes y configuración (Gemini + Groq)
 // ═══════════════════════════════════════════════════════════
 const GEMINI_KEY = localStorage.getItem('alien_gemini_key') || '';
 if(!GEMINI_KEY){
@@ -680,23 +680,15 @@ if(!GEMINI_KEY){
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 const GEMINI_TIMEOUT_MS = 20000;
 
-// ── Configuración del LLM local (LM Studio / OpenAI-compatible) ──
-const LOCAL_LLM_TIMEOUT_MS = 60000; // modelos reasoning tardan más
-// Conexión directa al servidor Gemma 4 12B en red local (CORS enabled en LM Studio)
-const LOCAL_LLM_DEFAULT_URL = 'http://192.168.1.136:1234/v1/chat/completions';
-const LOCAL_LLM_DEFAULT_MODEL = 'google/gemma-4-12b-qat';
-
-function getConfig(key, defaultValue) {
-  return localStorage.getItem(key) || defaultValue;
+// ── Configuración del LLM del alien VERDE (Groq, API OpenAI-compatible) ──
+const GROQ_KEY = localStorage.getItem('alien_groq_key') || '';
+if(!GROQ_KEY){
+  const k = prompt('🔑 Clave API de Groq (console.groq.com/keys). Se guarda solo en este navegador:');
+  if(k){ localStorage.setItem('alien_groq_key', k.trim()); location.reload(); }
 }
-
-// Resuelve la config sin preguntar — usa defaults cableados si no hay override en localStorage
-function resolveLocalLLMConfig() {
-  return {
-    endpoint: getConfig('alien_llm_endpoint', LOCAL_LLM_DEFAULT_URL),
-    model: getConfig('alien_llm_model', LOCAL_LLM_DEFAULT_MODEL)
-  };
-}
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_TIMEOUT_MS = 30000;
 
 // Prompt único del sistema: identidad ALIEN + fecha/hora
 function buildAlienPrompt(){
@@ -871,18 +863,32 @@ function speakResponse(text){
   u.onend=()=>console.log('🔊 TTS onend');
   u.onerror=(e)=>{
     console.warn('🔊 TTS onerror',e.error||e);
-    if(state==='speaking')setAlienState('idle');
+    // interrupted/canceled = sustituido por otra voz (normal); el resto son fallos reales
+    if(e.error==='interrupted'||e.error==='canceled')return;
+    ttsFailKeepText(text);
   };
   // Fallback: si TTS no arranca en 2s (sin engine), salir de speaking
   setTimeout(()=>{
-    if(state==='speaking'&&!window.speechSynthesis.speaking)setAlienState('idle');
+    if(state==='speaking'&&!window.speechSynthesis.speaking){
+      console.warn('🔊 TTS no arrancó en 2s — manteniendo texto visible');
+      ttsFailKeepText(text);
+    }
   },2000);
   window.speechSynthesis.speak(u);
   ttsStartTick=tick;  // marcar tick de inicio para el polling del render loop
 }
 
+// Si la voz falla o no arranca: mantener la respuesta escrita visible en el bocadillo
+// (10s de lectura) en lugar de ocultarla al volver a idle (hideBubble en línea 178).
+function ttsFailKeepText(text){
+  if(state!=='speaking')return;   // si ya cambió de estado, no tocar nada
+  bubbleFollowVoice=false;        // el bocadillo deja de seguir a la voz
+  showBubble(text,false,false);   // texto visible con auto-ocultado a los 10s
+  setAlienState('idle');
+}
+
 // ═══════════════════════════════════════════════════════════
-// MÓDULO 3 — Gemini API (search grounding nativo)
+// MÓDULO 3 — Gemini + Groq (API calls)
 // ═══════════════════════════════════════════════════════════
 async function callGemini(userPrompt){
   const systemPrompt = buildAlienPrompt();
@@ -951,23 +957,22 @@ async function callGemini(userPrompt){
   }
 }
 
-// ── LLM local: llama a LM Studio (API OpenAI-compatible) ──
-async function callLocalLLM(userPrompt) {
-  const { endpoint, model } = resolveLocalLLMConfig();
+// ── Groq: llama al LLM del alien VERDE (API OpenAI-compatible) ──
+async function callGroq(userPrompt) {
   const systemPrompt = buildSimplePrompt();
   const preview = userPrompt.slice(0, 120);
 
-  console.log('🤖 LOCAL LLM REQ →', '"' + preview + '"', 'endpoint:', endpoint, 'model:', model);
+  console.log('🤖 GROQ REQ →', '"' + preview + '"', 'model:', GROQ_MODEL);
 
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), LOCAL_LLM_TIMEOUT_MS);
+  const t = setTimeout(() => ctrl.abort(), GROQ_TIMEOUT_MS);
 
   try {
-    const res = await fetch(endpoint, {
+    const res = await fetch(GROQ_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + GROQ_KEY },
       body: JSON.stringify({
-        model: model,
+        model: GROQ_MODEL,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt }
@@ -981,21 +986,26 @@ async function callLocalLLM(userPrompt) {
 
     if (!res.ok) {
       const errText = await res.text();
-      console.warn('🤖 LOCAL LLM ❌ HTTP ' + res.status, errText.slice(0, 150));
+      // Log rate-limit headers para diagnosticar cuotas exactas
+      const rl = {};
+      res.headers.forEach((v,k)=>{if(k.includes('ratelimit')||k.includes('quota')||k.includes('retry'))rl[k]=v;});
+      console.warn('🤖 GROQ ❌ HTTP ' + res.status, errText.slice(0, 150), 'RATELIMIT:', JSON.stringify(rl));
+      if (res.status === 401) return { text: 'ERROR:401 — Clave API inválida', grounding: null };
+      if (res.status === 429) return { text: 'ERROR:429 — Límite de peticiones alcanzado', grounding: null };
       return { text: 'ERROR:' + res.status + ' — ' + errText.slice(0, 100), grounding: null };
     }
 
     const data = await res.json();
     const text = data.choices?.[0]?.message?.content || '';
-    console.log('🤖 LOCAL LLM RES ←', text.slice(0, 150));
+    console.log('🤖 GROQ RES ←', text.slice(0, 150));
     return { text, grounding: null };
 
   } catch (e) {
     clearTimeout(t);
-    console.warn('🤖 LOCAL LLM ❌', e.message);
-    if (e.name === 'AbortError') return { text: 'ERROR:Timeout — El modelo local tardó demasiado. ¿Está LM Studio corriendo?', grounding: null };
+    console.warn('🤖 GROQ ❌', e.message);
+    if (e.name === 'AbortError') return { text: 'ERROR:Timeout — Groq tardó demasiado', grounding: null };
     if (e.message && (e.message.includes('Failed to fetch') || e.message.includes('NetworkError'))) {
-      return { text: 'ERROR:Connection — No puedo conectar con LM Studio. Verifica que esté corriendo.', grounding: null };
+      return { text: 'ERROR:Connection — No puedo conectar con Groq. Revisa tu conexión a internet.', grounding: null };
     }
     return { text: 'ERROR: ' + e.message, grounding: null };
   }
@@ -1006,7 +1016,7 @@ async function callLLM(userPrompt) {
   if (searchMode) {
     return callGemini(userPrompt);
   } else {
-    return callLocalLLM(userPrompt);
+    return callGroq(userPrompt);
   }
 }
 
@@ -1021,17 +1031,23 @@ async function handleUserInput(text){
   // ── Una sola llamada: dispatcher al backend según modo (local LLM o Gemini) ──
   const { text: rawAnswer, grounding } = await callLLM(text);
 
+  // Groq responde más rápido de lo que tarda la máquina de escribir en mostrar la
+  // pregunta: esperar a que termine de escribirse y dar unos segundos de lectura
+  // antes de sustituirla por la respuesta.
+  await waitTypewriterDone();
+  await new Promise(res=>setTimeout(res,5000));   // ~5 s de lectura tras el typewriter
+
   // ── Procesar respuesta ──
   let finalAnswer;
   if(!rawAnswer || rawAnswer.startsWith('ERROR:')){
     const errCode = rawAnswer ? rawAnswer.replace('ERROR:', '').split('—')[0].trim() : 'DESCONOCIDO';
-    console.warn('⚠️  Gemini error:', errCode);
+    console.warn('⚠️  LLM error:', errCode);
     if(errCode === '401'){
-      finalAnswer = 'Mi llave galáctica no funciona. Dile a mi ingeniero que revise la API key de Gemini.';
+      finalAnswer = 'Mi llave galáctica no funciona. Dile a mi ingeniero que revise la API key.';
     } else if(errCode === '429'){
       finalAnswer = 'He hecho demasiadas preguntas a la red humana. Espera un rato antes de consultarme otra vez.';
     } else if(errCode === 'Connection'){
-      finalAnswer = 'No encuentro mi ordenador local. ¿Has encendido LM Studio? Revisa la configuración.';
+      finalAnswer = 'No encuentro la red humana. Revisa tu conexión a internet.';
     } else if(errCode === 'Timeout'){
       finalAnswer = 'La red humana va muy lenta. Ni con motores warp llego a tiempo. Pregúntame otra vez.';
     } else {
@@ -1131,6 +1147,20 @@ function typeQuestion(text){
   bubbleHold();
   twTarget=text;twShown=0;
   scheduleType();
+}
+
+// Espera a que termine el efecto máquina de escribir de la pregunta antes de
+// mostrar la respuesta (el backend responde más rápido que el typewriter).
+// Resuelve de inmediato si no hay typewriter activo; safety de 8s.
+function waitTypewriterDone(){
+  return new Promise(resolve=>{
+    const t0=Date.now();
+    const check=()=>{
+      if(!twTarget||twShown>=twTarget.length||Date.now()-t0>8000){resolve();return;}
+      setTimeout(check,50);
+    };
+    check();
+  });
 }
 
 // Tap en pantalla → elige modo (mitad izq=SIMPLE / der=SEARCH) y escucha

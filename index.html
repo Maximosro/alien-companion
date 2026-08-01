@@ -1032,8 +1032,10 @@ async function handleUserInput(text){
   const { text: rawAnswer, grounding } = await callLLM(text);
 
   // Groq responde más rápido de lo que tarda la máquina de escribir en mostrar la
-  // pregunta: esperar a que termine de escribirse antes de sustituirla por la respuesta.
+  // pregunta: esperar a que termine de escribirse y dar unos segundos de lectura
+  // antes de sustituirla por la respuesta.
   await waitTypewriterDone();
+  await new Promise(res=>setTimeout(res,5000));   // ~5 s de lectura tras el typewriter
 
   // ── Procesar respuesta ──
   let finalAnswer;

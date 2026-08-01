@@ -1031,6 +1031,10 @@ async function handleUserInput(text){
   // ── Una sola llamada: dispatcher al backend según modo (local LLM o Gemini) ──
   const { text: rawAnswer, grounding } = await callLLM(text);
 
+  // Groq responde más rápido de lo que tarda la máquina de escribir en mostrar la
+  // pregunta: esperar a que termine de escribirse antes de sustituirla por la respuesta.
+  await waitTypewriterDone();
+
   // ── Procesar respuesta ──
   let finalAnswer;
   if(!rawAnswer || rawAnswer.startsWith('ERROR:')){
@@ -1141,6 +1145,20 @@ function typeQuestion(text){
   bubbleHold();
   twTarget=text;twShown=0;
   scheduleType();
+}
+
+// Espera a que termine el efecto máquina de escribir de la pregunta antes de
+// mostrar la respuesta (el backend responde más rápido que el typewriter).
+// Resuelve de inmediato si no hay typewriter activo; safety de 8s.
+function waitTypewriterDone(){
+  return new Promise(resolve=>{
+    const t0=Date.now();
+    const check=()=>{
+      if(!twTarget||twShown>=twTarget.length||Date.now()-t0>8000){resolve();return;}
+      setTimeout(check,50);
+    };
+    check();
+  });
 }
 
 // Tap en pantalla → elige modo (mitad izq=SIMPLE / der=SEARCH) y escucha

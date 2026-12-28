@@ -1,4 +1,7 @@
 proxy.log
 proxy.log.tmp
 *.png
+!assets/textures/*.png
+!assets/preview_simple.png
+*.blend1
 .playwright-mcp/

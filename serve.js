@@ -7,10 +7,16 @@ const PORT = process.env.PORT || 8080;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js':   'application/javascript',
+  '.mjs':  'application/javascript',
   '.css':  'text/css',
   '.json': 'application/json',
   '.png':  'image/png',
+  '.jpg':  'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg':  'image/svg+xml',
   '.ico':  'image/x-icon',
+  '.glb':  'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
 };
 
 http.createServer((req, res) => {
